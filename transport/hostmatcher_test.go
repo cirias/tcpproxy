@@ -79,7 +79,7 @@ func TestHostMatcher_Matches(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &HostMatcher{suffixes: tc.suffixes}
+			m := &HostMatcher{root: buildTrie(tc.suffixes)}
 			if got := m.Matches(tc.host); got != tc.want {
 				t.Errorf("HostMatcher.Matches(%q) = %v, want %v", tc.host, got, tc.want)
 			}
@@ -92,7 +92,7 @@ func TestNewHostMatcherFromFile(t *testing.T) {
 		content := `
 # This is a comment
 .example.com
-  
+
   .google.com
 localhost
 `
@@ -106,9 +106,19 @@ localhost
 			t.Fatalf("NewHostMatcherFromFile() error = %v, wantErr %v", err, false)
 		}
 
-		wantSuffixes := []string{".example.com", ".google.com", "localhost"}
-		if !reflect.DeepEqual(matcher.suffixes, wantSuffixes) {
-			t.Errorf("NewHostMatcherFromFile() got suffixes = %v, want %v", matcher.suffixes, wantSuffixes)
+		wantRoot := &node{
+			children: map[string]*node{
+				"localhost": &node{isEnd: true},
+				"com": &node{
+					children: map[string]*node{
+						"example": &node{isEnd: true},
+						"google":  &node{isEnd: true},
+					},
+				},
+			},
+		}
+		if !reflect.DeepEqual(matcher.root, wantRoot) {
+			t.Errorf("NewHostMatcherFromFile() got root = %v, want %v", matcher.root, wantRoot)
 		}
 	})
 

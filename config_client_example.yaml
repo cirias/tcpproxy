@@ -1,0 +1,12 @@
+mode: client
+secret: mysecretpassword
+timeout: 1h
+tun:
+  name: tun0
+  ip: 10.0.0.1/24
+  mtu: 1420
+client:
+  remote_addr: 192.168.1.100:443
+  server_name: example.com
+  tun_virtual_ip: 10.0.0.2
+  tun_proxy_port: 8080

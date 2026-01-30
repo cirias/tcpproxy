@@ -13,6 +13,7 @@ import (
 
 	wgtun "golang.zx2c4.com/wireguard/tun"
 
+	"github.com/cirias/tcpproxy/config"
 	"github.com/cirias/tcpproxy/transport"
 
 	"net/http"
@@ -26,49 +27,37 @@ const (
 	ENV_TP_PROCESS_FOREGROUND = "TP_PROCESS_FOREGROUND"
 )
 
-const DefaultMTU = 1420
-
+// Configuration flags
+var configFlag = flag.String("config", "", "path to config file (required)")
 var foreground = flag.Bool("foreground", false, "Run process in foreground. Default false")
-var mode = flag.String("mode", "", "server or client")
-var secret = flag.String("secret", "", "secret shared with client")
-var cacert = flag.String("cacert", "", "path of the CA cert file for verify client/server cert (optional)")
-var tname = flag.String("tun", "", "TUN device name")
-var tunip = flag.String("tunip", "", "TUN device IP address in CIDR")
-var timeout = flag.Duration("timeout", 0, "connection timeout (default 1h)")
-
-// client
-var raddr = flag.String("raddr", "", "remote connecting address")
-var sname = flag.String("sname", "", "TLS server name")
-var tunvirtualip = flag.String("tunvirtualip", "", "TUN device virtual client IP for TCP")
-var tunproxyport = flag.Int("tunproxyport", 0, "TUN device proxy port that TCP server bind to")
-var snihosts = flag.String("snihosts", "", "path of the sni hosts list file")
-
-// server
-var laddr = flag.String("laddr", "0.0.0.0:443", "local listening address")
-var faddr = flag.String("faddr", "", "fallback http server address (optional)")
-var cert = flag.String("cert", "", "path of the cert file")
-var key = flag.String("key", "", "path of the cert key file")
-var ipv6hosts = flag.String("ipv6hosts", "", "path of the ipv6 hosts list file")
 
 func main() {
 	flag.Parse()
 
-	glog.Infof("Starting tproxyt with args: %v", os.Args)
-	glog.Infof("Config: mode=%s, tun=%s, tunip=%s, laddr=%s, raddr=%s, foreground=%v",
-		*mode, *tname, *tunip, *laddr, *raddr, *foreground)
+	if *configFlag == "" {
+		fmt.Fprintln(os.Stderr, "Error: -config flag is required")
+		flag.PrintDefaults()
+		os.Exit(ExitSetupFailed)
+	}
+
+	cfg, err := config.LoadConfig(*configFlag)
+	if err != nil {
+		glog.Fatalf("failed to load config: %v", err)
+	}
+	glog.Infof("Loaded config from %s: %+v", *configFlag, cfg)
 
 	go func() {
 		glog.Fatalf("failed to serve pprof: %s", http.ListenAndServe("localhost:6060", nil))
 	}()
 
-	var run func(wgtun.Device) error
-	switch *mode {
+	var run func(*config.Config, wgtun.Device) error
+	switch cfg.Mode {
 	case "client":
 		run = client
 	case "server":
 		run = server
 	default:
-		flag.PrintDefaults()
+		fmt.Printf("Invalid mode in config: %s\n", cfg.Mode)
 		os.Exit(ExitSetupFailed)
 	}
 
@@ -76,7 +65,7 @@ func main() {
 		*foreground = os.Getenv(ENV_TP_PROCESS_FOREGROUND) == "1"
 	}
 
-	tun, err := createTUN()
+	tun, err := createTUN(cfg.TUN)
 	if err != nil {
 		glog.Fatalf("could not create TUN device: %s", err)
 	}
@@ -84,27 +73,18 @@ func main() {
 	if !*foreground {
 		env := os.Environ()
 		env = append(env, fmt.Sprintf("%s=3", ENV_TP_TUN_FD))
-		// env = append(env, fmt.Sprintf("%s=4", ENV_TP_UAPI_FD))
 		env = append(env, fmt.Sprintf("%s=1", ENV_TP_PROCESS_FOREGROUND))
 		files := [3]*os.File{}
-		// if os.Getenv("LOG_LEVEL") != "" && logLevel != device.LogLevelSilent {
 		files[0], _ = os.Open(os.DevNull)
 		files[1] = os.Stdout
 		files[2] = os.Stderr
-		/*
-		 * } else {
-		 *   files[0], _ = os.Open(os.DevNull)
-		 *   files[1], _ = os.Open(os.DevNull)
-		 *   files[2], _ = os.Open(os.DevNull)
-		 * }
-		 */
+
 		attr := &os.ProcAttr{
 			Files: []*os.File{
 				files[0], // stdin
 				files[1], // stdout
 				files[2], // stderr
 				tun.File(),
-				// fileUAPI,
 			},
 			Dir: ".",
 			Env: env,
@@ -131,24 +111,20 @@ func main() {
 
 	for {
 		event := <-tun.Events()
-		// FIXME: somehow EventUP received when the device is not really up
-		// use EventMTUUpdate instead
 		if event&wgtun.EventMTUUpdate != 0 {
 			break
 		}
 	}
 	glog.Infof("TUN device up")
 
-	glog.Fatalln(run(tun))
+	glog.Fatalln(run(cfg, tun))
 }
 
-func createTUN() (wgtun.Device, error) {
+func createTUN(tunConfig config.TUNConfig) (wgtun.Device, error) {
 	tunFdStr := os.Getenv(ENV_TP_TUN_FD)
 	if tunFdStr == "" {
-		return wgtun.CreateTUN(*tname, DefaultMTU)
+		return wgtun.CreateTUN(tunConfig.Name, tunConfig.MTU)
 	}
-
-	// construct tun device from supplied fd
 
 	fd, err := strconv.ParseUint(tunFdStr, 10, 32)
 	if err != nil {
@@ -161,24 +137,24 @@ func createTUN() (wgtun.Device, error) {
 	}
 
 	file := os.NewFile(uintptr(fd), "")
-	return wgtun.CreateTUNFromFile(file, DefaultMTU)
+	return wgtun.CreateTUNFromFile(file, tunConfig.MTU)
 }
 
-func client(tun wgtun.Device) error {
+func client(cfg *config.Config, tun wgtun.Device) error {
 	ipListener := transport.NewTUNIPListener(tun)
 
 	var tunTCPListener *transport.TUNTCPListener
-	if *tunproxyport != 0 {
+	if cfg.Client.TunProxyPort != 0 {
 		var err error
-		tunTCPListener, err = transport.NewTUNTCPListener(tun, *tunip, *tunvirtualip, *tunproxyport)
+		tunTCPListener, err = transport.NewTUNTCPListener(tun, cfg.TUN.IP, cfg.Client.TunVirtualIP, cfg.Client.TunProxyPort)
 		if err != nil {
 			return err
 		}
 	}
 
 	var tcpListener transport.Listener = tunTCPListener
-	if snihosts != nil && *snihosts != "" {
-		listener, err := transport.NewTLSSNIListener(tunTCPListener, *snihosts)
+	if cfg.Client.SNIHosts != "" {
+		listener, err := transport.NewTLSSNIListener(tunTCPListener, cfg.Client.SNIHosts)
 		if err != nil {
 			return err
 		}
@@ -190,30 +166,28 @@ func client(tun wgtun.Device) error {
 		return transport.TUNReadPacketsRoutine(ctx, tun, tunTCPListener, ipListener)
 	})
 	wg.Go(func() error {
-		dialer, err := transport.NewTLSTunnelDialerWithCertFile(*secret, "", *raddr, *sname, *cacert)
-		// dialer, err := transport.NewTCPDialer(*secret, "", *raddr)
+		dialer, err := transport.NewTLSTunnelDialerWithCertFile(cfg.Secret, "", cfg.Client.RemoteAddr, cfg.Client.ServerName, cfg.CACert)
 		if err != nil {
 			return err
 		}
 
 		listeners := []transport.Listener{ipListener, tcpListener}
-		rt := &transport.RoundTripper{Listeners: listeners, Dialer: dialer, Timeout: *timeout}
+		rt := &transport.RoundTripper{Listeners: listeners, Dialer: dialer, Timeout: cfg.GetTimeout()}
 
 		return rt.RoundTrip(ctx)
 	})
 	return wg.Wait()
 }
 
-func server(tun wgtun.Device) error {
-	listener, err := transport.ListenTLSTunnelWithCert(*secret, *laddr, *faddr, *cert, *key, *cacert)
-	// listener, err := transport.ListenTCPTunnel(*secret, *laddr, *faddr)
+func server(cfg *config.Config, tun wgtun.Device) error {
+	listener, err := transport.ListenTLSTunnelWithCert(cfg.Secret, cfg.Server.LocalAddr, cfg.Server.FallAddr, cfg.Server.Cert, cfg.Server.Key, cfg.CACert)
 	if err != nil {
 		return err
 	}
 
 	var tcpDialer transport.Dialer = &transport.TCPDialer{}
-	if ipv6hosts != nil && *ipv6hosts != "" {
-		ipv6TCPDialer, err := transport.NewIPv6TCPDialer(*ipv6hosts)
+	if cfg.Server.IPv6Hosts != "" {
+		ipv6TCPDialer, err := transport.NewIPv6TCPDialer(cfg.Server.IPv6Hosts)
 		if err != nil {
 			return err
 		}
@@ -232,7 +206,7 @@ func server(tun wgtun.Device) error {
 			IP:  ipDialer,
 		}
 
-		rt := &transport.RoundTripper{Listeners: []transport.Listener{listener}, Dialer: dialer, Timeout: *timeout}
+		rt := &transport.RoundTripper{Listeners: []transport.Listener{listener}, Dialer: dialer, Timeout: cfg.GetTimeout()}
 
 		return rt.RoundTrip(ctx)
 	})

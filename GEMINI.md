@@ -1,76 +1,74 @@
-# TCP Proxy (tcpproxy)
+# tcpproxy
 
-## Overview
-`tcpproxy` is a Go-based TCP proxy tool that establishes a secure tunnel between a client and a server. It utilizes a TUN device to intercept network traffic and tunnels it over TLS, effectively acting as a VPN-like solution for TCP connections.
+A Go-based TCP proxy tool designed to establish a secure tunnel between a client and a server using a TUN device and TLS. It allows for transparent network traffic redirection through a secure channel.
 
-## Architecture
-The project operates in two primary modes:
-*   **Client (`-mode client`):** Creates a TUN device, intercepts local traffic, wraps it in TLS, and forwards it to the server. It can also perform SNI-based routing.
-*   **Server (`-mode server`):** Listens for incoming TLS connections from clients, unwraps the traffic, and forwards it to the destination. It creates a TUN device for routing return traffic.
+## Project Overview
 
-The core communication logic resides in the `transport` package, which handles packet reading/writing, TLS encryption/decryption, and TCP connection management.
+- **Language:** Go (1.24+)
+- **Core Functionality:** Intercepts traffic via a TUN interface, encapsulates it in TLS, and forwards it to a remote server.
+- **Architecture:**
+    - **Client Mode:** Creates a TUN device, intercepts traffic destined for specific subnets, and forwards it over a TLS connection to the server.
+    - **Server Mode:** Listens for TLS connections and forwards traffic to the local network or internet via its own TUN device/network stack.
+    - **Configuration:** Recently refactored from command-line flags to a YAML-based configuration system.
 
 ## Key Files & Directories
 
-*   **`cmd/tproxyt/main.go`**: The entry point of the application. Handles command-line flags, TUN device creation, and process initialization (daemonization).
-*   **`transport/`**: Contains the core networking logic.
-    *   `tun.go`: Handling of TUN device input/output.
-    *   `tls_tunnel.go`: Implementation of the TLS tunnel.
-    *   `tcp.go`, `tcp_tunnel.go`: TCP connection handling.
-    *   `hostmatcher.go`: Logic for matching hosts (e.g., for SNI).
-*   **`tcpip/`**: Contains TCP/IP utility functions.
-*   **`iptables.sh`**: A helper script to configure `iptables` rules for redirecting traffic to the proxy (transparent proxying).
-*   **`Makefile`**: Automation for building, testing, and creating Docker images.
-*   **`docker/`**: Docker configuration files for deploying the proxy and related services.
+- **`cmd/tproxyt/main.go`**: The main entry point for the application. Handles flag parsing (specifically `-config` and `-foreground`) and initializes the client or server based on the configuration.
+- **`config/`**: Contains the configuration struct definitions (`Config`, `TUNConfig`, etc.) and the YAML loading logic.
+- **`transport/`**: Contains the core networking logic, including TUN device handling, TCP/TLS tunneling, and connection redirection.
+- **`openspec/`**: Contains design specifications and change management artifacts (OpenSpec). This project uses the OpenSpec workflow for managing architectural changes (e.g., `refactor-flags-to-config`).
+- **`Makefile`**: Automation for building, testing, and Docker image creation.
+- **`docker/`**: Dockerfile and scripts for containerized deployment and testing.
 
-## Build & Run
+## Building and Running
 
-### Prerequisites
-*   Go 1.24+
-*   Make (optional)
-*   Docker (optional)
-
-### Building
-Use the provided `Makefile` to build the binary:
+### Build
+To compile the binary for Linux (amd64 and armv7):
 ```bash
 make build
 ```
-This will create the `tproxyt` binary in the project root.
+This produces the `tproxyt` binary in the project root.
 
-### Running
-**Server:**
+### Run
+The application requires a configuration file.
+
+**Client Mode:**
 ```bash
-./tproxyt -mode server -cert ssl/server.crt -key ssl/server.key -tunip 192.168.200.1/24 -laddr 0.0.0.0:443 -secret <shared_secret>
+./tproxyt -config config_client_example.yaml
 ```
 
-**Client:**
+**Server Mode:**
 ```bash
-./tproxyt -mode client -raddr <server_ip>:443 -tunip 192.168.200.2/24 -tunproxyport 12345 -secret <shared_secret>
+./tproxyt -config config_server_example.yaml
 ```
 
-**Note:** You may need to set up `iptables` rules and routing tables to properly direct traffic through the TUN interface. See `iptables.sh` and the `Makefile` `client`/`server` targets for examples.
+**Note:** The `-foreground` flag can be used to prevent the process from daemonizing (default behavior is to daemonize unless `foreground` is true).
 
-## Configuration (Flags)
-Key command-line flags (defined in `cmd/tproxyt/main.go`):
+### Testing
+Unit tests can be run via Go's test tool, but network tests involving TUN devices often require privileges. The project includes a Docker-based test runner:
+```bash
+make test_tun_docker
+```
+This builds a Docker image and runs the tests with `NET_ADMIN` capabilities.
 
-*   `-mode`: Operation mode (`server` or `client`).
-*   `-secret`: Shared secret for authentication.
-*   `-tun`: TUN device name (optional).
-*   `-tunip`: IP address for the TUN device (CIDR format).
-*   `-foreground`: Run in foreground (default is background/daemonized unless `TP_PROCESS_FOREGROUND` env var is set).
-*   `-logtostderr`: Log to standard error (glog flag).
+## Configuration
 
-**Client Specific:**
-*   `-raddr`: Remote server address.
-*   `-sname`: TLS server name (SNI).
-*   `-tunmockip`: Mock IP for TCP connections.
-*   `-tunproxyport`: Local port to bind the transparent proxy.
+Configuration is managed via a YAML file passed with the `-config` flag. See `config/config.go` for the struct definitions or the example YAML files in the root directory.
 
-**Server Specific:**
-*   `-laddr`: Local listening address.
-*   `-cert`, `-key`: Paths to TLS certificate and key.
-*   `-cacert`: CA certificate for verifying client certs (optional).
+**Example Structure:**
+```yaml
+mode: client
+secret: "shared-secret"
+tun:
+  name: tun0
+  ip: 10.0.0.1/24
+client:
+  remote_addr: 1.2.3.4:443
+  server_name: example.com
+```
 
-## Development
-*   **Tests:** Run unit tests with `make transport.test`.
-*   **Docker:** Build a Docker image with `make docker_image` and run it with `make docker_run`.
+## Development Conventions
+
+- **Change Management:** This project uses OpenSpec for managing larger changes. Check the `openspec/` directory for active designs and tasks.
+- **Code Style:** Standard Go idioms.
+- **Dependencies:** Managed via `go.mod`. Core dependencies include `golang.org/x/net`, `golang.zx2c4.com/wireguard` (for TUN), and `gopkg.in/yaml.v3`.

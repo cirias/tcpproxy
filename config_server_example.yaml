@@ -1,0 +1,11 @@
+mode: server
+secret: mysecretpassword
+timeout: 1h
+tun:
+  name: tun1
+  ip: 10.0.0.254/24
+  mtu: 1420
+server:
+  local_addr: 0.0.0.0:443
+  cert: ./ssl/server.crt
+  key: ./ssl/server.key

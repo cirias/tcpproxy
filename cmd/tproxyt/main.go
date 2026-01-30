@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"syscall"
 
@@ -153,12 +154,28 @@ func client(cfg *config.Config, tun wgtun.Device) error {
 	}
 
 	var tcpListener transport.Listener = tunTCPListener
+	var tlsListener *transport.TLSSNIListener
 	if cfg.Client.SNIHosts != "" {
-		listener, err := transport.NewTLSSNIListener(tunTCPListener, cfg.Client.SNIHosts)
+		var err error
+		tlsListener, err = transport.NewTLSSNIListener(tunTCPListener, cfg.Client.SNIHosts)
 		if err != nil {
 			return err
 		}
-		tcpListener = listener
+
+		tcpListener = tlsListener
+	}
+
+	if tlsListener != nil {
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGHUP)
+		go func() {
+			for range c {
+				glog.Info("Received SIGHUP, reloading host matcher rules")
+				if err := tlsListener.Reload(); err != nil {
+					glog.Errorf("Failed to reload host matcher: %v", err)
+				}
+			}
+		}()
 	}
 
 	wg, ctx := errgroup.WithContext(context.Background())
@@ -186,12 +203,27 @@ func server(cfg *config.Config, tun wgtun.Device) error {
 	}
 
 	var tcpDialer transport.Dialer = &transport.TCPDialer{}
+	var ipv6TCPDialer *transport.IPv6TCPDialer
 	if cfg.Server.IPv6Hosts != "" {
-		ipv6TCPDialer, err := transport.NewIPv6TCPDialer(cfg.Server.IPv6Hosts)
+		var err error
+		ipv6TCPDialer, err = transport.NewIPv6TCPDialer(cfg.Server.IPv6Hosts)
 		if err != nil {
 			return err
 		}
 		tcpDialer = ipv6TCPDialer
+	}
+
+	if ipv6TCPDialer != nil {
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGHUP)
+		go func() {
+			for range c {
+				glog.Info("Received SIGHUP, reloading IPv6 host matcher rules")
+				if err := ipv6TCPDialer.Reload(); err != nil {
+					glog.Errorf("Failed to reload IPv6 host matcher: %v", err)
+				}
+			}
+		}()
 	}
 
 	ipDialer := transport.NewTUNIPDialer(tun)

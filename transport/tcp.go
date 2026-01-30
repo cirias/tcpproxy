@@ -25,6 +25,10 @@ func NewIPv6TCPDialer(ipv6HostsFilepath string) (*IPv6TCPDialer, error) {
 	return &IPv6TCPDialer{ipv6Hosts}, nil
 }
 
+func (d *IPv6TCPDialer) Reload() error {
+	return d.ipv6Hosts.Reload()
+}
+
 func (d *IPv6TCPDialer) Dial(raddr net.Addr) (net.Conn, error) {
 	hostport := raddr.String()
 	host, _, err := net.SplitHostPort(hostport)

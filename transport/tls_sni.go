@@ -33,6 +33,10 @@ func (l *TLSSNIListener) Accept() (Handshaker, error) {
 	return &TLSSNIHandshaker{Handshaker: hs, sniHosts: l.sniHosts}, nil
 }
 
+func (l *TLSSNIListener) Reload() error {
+	return l.sniHosts.Reload()
+}
+
 type TLSSNIHandshaker struct {
 	Handshaker
 	sniHosts *HostMatcher

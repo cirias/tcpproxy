@@ -11,7 +11,7 @@ import (
 
 type node struct {
 	children map[string]*node
-	isEnd    bool
+	value    interface{}
 }
 
 func newNode() *node {
@@ -26,8 +26,7 @@ type HostMatcher struct {
 	mu       sync.RWMutex
 }
 
-func buildTrie(hosts []string) *node {
-	root := &node{}
+func addTrieEntries(root *node, hosts []string, value interface{}) (*node, error) {
 	for _, s := range hosts {
 		s = strings.TrimSpace(s)
 		s = strings.TrimPrefix(s, ".")
@@ -50,9 +49,12 @@ func buildTrie(hosts []string) *node {
 			}
 			current = current.children[part]
 		}
-		current.isEnd = true
+		if current.value != nil {
+			return nil, fmt.Errorf("conflict host rule %s", s)
+		}
+		current.value = value
 	}
-	return root
+	return root, nil
 }
 
 func NewHostMatcherFromFile(filepath string) (*HostMatcher, error) {
@@ -61,8 +63,13 @@ func NewHostMatcherFromFile(filepath string) (*HostMatcher, error) {
 		return nil, err
 	}
 
+	root, err := addTrieEntries(&node{}, hosts, struct{}{})
+	if err != nil {
+		return nil, err
+	}
+
 	matcher := &HostMatcher{
-		root:     buildTrie(hosts),
+		root:     root,
 		filepath: filepath,
 	}
 	return matcher, nil
@@ -75,7 +82,10 @@ func (m *HostMatcher) Reload() error {
 		return fmt.Errorf("failed to reload host matcher: %w", err)
 	}
 
-	newRoot := buildTrie(newSuffixes)
+	newRoot, err := addTrieEntries(&node{}, newSuffixes, struct{}{})
+	if err != nil {
+		return fmt.Errorf("failed to reload host matcher: %w", err)
+	}
 
 	m.mu.Lock()
 	m.root = newRoot
@@ -86,6 +96,11 @@ func (m *HostMatcher) Reload() error {
 }
 
 func (m *HostMatcher) Matches(host string) bool {
+	value := m.Lookup(host)
+	return value != nil
+}
+
+func (m *HostMatcher) Lookup(host string) interface{} {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -97,15 +112,14 @@ func (m *HostMatcher) Matches(host string) bool {
 		part := parts[i]
 		child, ok := current.children[part]
 		if !ok {
-			return false
+			return nil
 		}
-		if child.isEnd {
-			log.Printf("host %s matches a suffix rule", host)
-			return true
+		if child.value != nil {
+			return child.value
 		}
 		current = child
 	}
-	return false
+	return nil
 }
 
 func loadSuffixes(filepath string) ([]string, error) {

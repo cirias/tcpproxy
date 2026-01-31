@@ -79,7 +79,8 @@ func TestHostMatcher_Matches(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &HostMatcher{root: buildTrie(tc.suffixes)}
+			root, _ := addTrieEntries(&node{}, tc.suffixes, struct{}{})
+			m := &HostMatcher{root: root}
 			if got := m.Matches(tc.host); got != tc.want {
 				t.Errorf("HostMatcher.Matches(%q) = %v, want %v", tc.host, got, tc.want)
 			}
@@ -108,11 +109,11 @@ localhost
 
 		wantRoot := &node{
 			children: map[string]*node{
-				"localhost": &node{isEnd: true},
+				"localhost": &node{value: struct{}{}},
 				"com": &node{
 					children: map[string]*node{
-						"example": &node{isEnd: true},
-						"google":  &node{isEnd: true},
+						"example": &node{value: struct{}{}},
+						"google":  &node{value: struct{}{}},
 					},
 				},
 			},

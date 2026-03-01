@@ -1,6 +1,9 @@
 mode: client
 secret: mysecretpassword
 timeout: 1h
+logging:
+  level: info
+  encoding: console
 tun:
   name: tun0
   ip: 10.0.0.1/24

@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
 )
 
 var copyBufPool = sync.Pool{
@@ -70,9 +70,9 @@ func (rt *RoundTripper) RoundTrip(ctx context.Context) error {
 					defer h.Close()
 					if err := rt.handle(h); err != nil {
 						if isNormalTerminationError(err) {
-							glog.Infoln(err)
+							zap.S().Info(err)
 						} else {
-							glog.Errorln(err)
+							zap.S().Error(err)
 						}
 					}
 					return nil
@@ -84,7 +84,7 @@ func (rt *RoundTripper) RoundTrip(ctx context.Context) error {
 }
 
 func (rt *RoundTripper) handle(handshaker Handshaker) error {
-	glog.Infof("handle handshaker [from %s]", handshaker.RemoteAddr())
+	zap.S().Infof("handle handshaker [from %s]", handshaker.RemoteAddr())
 	inConn, raddr, err := handshaker.Handshake()
 	if err != nil {
 		return fmt.Errorf("could not handshake [from %s]: %w", handshaker.RemoteAddr(), err)
@@ -96,11 +96,11 @@ func (rt *RoundTripper) handle(handshaker Handshaker) error {
 	}
 
 	start := time.Now()
-	glog.Infof("connected through proxy [%s <-> %s]", handshaker.RemoteAddr(), raddr)
+	zap.S().Infof("connected through proxy [%s <-> %s]", handshaker.RemoteAddr(), raddr)
 
 	var tx, rx int64
 	defer func() {
-		glog.Infof("connection closed [%s <-> %s] duration=%s tx=%d rx=%d", handshaker.RemoteAddr(), raddr, time.Since(start), tx, rx)
+		zap.S().Infof("connection closed [%s <-> %s] duration=%s tx=%d rx=%d", handshaker.RemoteAddr(), raddr, time.Since(start), tx, rx)
 	}()
 
 	errOnce := sync.Once{}
@@ -145,30 +145,22 @@ func copyConn(prefix string, i, o net.Conn, timeout time.Duration) (int64, error
 		if err := i.SetDeadline(time.Now().Add(timeout)); err != nil {
 			return total, fmt.Errorf("%s could not set deadline when read from %s: %w", prefix, i.RemoteAddr(), err)
 		}
-		if glog.V(3) {
-			glog.Infof("%s reading from %s", prefix, i.RemoteAddr())
-		}
+		zap.S().Debugf("%s reading from %s", prefix, i.RemoteAddr())
 		n, err := i.Read(b)
 		if err != nil {
 			return total, fmt.Errorf("%s could not read from %s: %w", prefix, i.RemoteAddr(), err)
 		}
-		if glog.V(3) {
-			glog.Infof("%s read bytes from %s: %d", prefix, i.RemoteAddr(), n)
-		}
+		zap.S().Debugf("%s read bytes from %s: %d", prefix, i.RemoteAddr(), n)
 
 		if err := o.SetDeadline(time.Now().Add(timeout)); err != nil {
 			return total, fmt.Errorf("%s could not set deadline when write to %s: %w", prefix, o.RemoteAddr(), err)
 		}
-		if glog.V(3) {
-			glog.Infof("%s writing to %s", prefix, o.RemoteAddr())
-		}
+		zap.S().Debugf("%s writing to %s", prefix, o.RemoteAddr())
 		m, err := o.Write(b[:n])
 		if err != nil {
 			return total, fmt.Errorf("%s could not write to %s: %w", prefix, o.RemoteAddr(), err)
 		}
-		if glog.V(3) {
-			glog.Infof("%s written bytes to %s: %d", prefix, o.RemoteAddr(), m)
-		}
+		zap.S().Debugf("%s written bytes to %s: %d", prefix, o.RemoteAddr(), m)
 		total += int64(m)
 	}
 }

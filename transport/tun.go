@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
 
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.zx2c4.com/wireguard/tun"
@@ -86,7 +86,7 @@ func NewTUNTCPListener(tun tun.Device, tunAddr, virtualClientIPAddr string, lpor
 	if err != nil {
 		return nil, fmt.Errorf("could not create TCP listener: %w", err)
 	}
-	glog.Infof("created TUN TCP listener, virtualClientIP=%s laddr=%s", virtualClientIP, listener.Addr())
+	zap.S().Infof("created TUN TCP listener, virtualClientIP=%s laddr=%s", virtualClientIP, listener.Addr())
 
 	l := &TUNTCPListener{
 		listener: listener,
@@ -97,11 +97,11 @@ func NewTUNTCPListener(tun tun.Device, tunAddr, virtualClientIPAddr string, lpor
 
 		pktCh: make(chan *PacketBuf, 0),
 	}
-	glog.Infof("sizeof l.clientPortToDstAddr=%d", unsafe.Sizeof(l.clientPortToDstAddr))
+	zap.S().Infof("sizeof l.clientPortToDstAddr=%d", unsafe.Sizeof(l.clientPortToDstAddr))
 
 	go func() {
 		if err := l.mapTCPPackets(); err != nil {
-			glog.Fatalln(err)
+			zap.S().Fatal(err)
 		}
 	}()
 
@@ -226,11 +226,11 @@ func (l *TUNTCPListener) mapOneTCPPacket(buf *PacketBuf) error {
 		// translate packets came from kernel TCP stack
 
 		if tcp.SYN() && !tcp.ACK() {
-			glog.Infof("initialize connection state for %s:%d to %s:%d", l.tunIP, srcPort, dstIP, dstPort)
+			zap.S().Infof("initialize connection state for %s:%d to %s:%d", l.tunIP, srcPort, dstIP, dstPort)
 
 			dst, ok := netip.AddrFromSlice(dstIP)
 			if !ok {
-				glog.Errorf("could not convert net.IP to netip.Addr: %s", dstIP)
+				zap.S().Errorf("could not convert net.IP to netip.Addr: %s", dstIP)
 			}
 
 			{
@@ -301,11 +301,11 @@ func (l *TUNIPListener) Accept() (Handshaker, error) {
 	var ok bool
 	select {
 	case <-l.closed:
-		glog.Infof("TUNIPListener is closed")
+		zap.S().Infof("TUNIPListener is closed")
 		return nil, io.EOF
 	case buf, ok = <-l.pktCh:
 		if !ok {
-			glog.Infof("TUNIPListener input packet channel is closed")
+			zap.S().Infof("TUNIPListener input packet channel is closed")
 			return nil, io.EOF
 		}
 	}
@@ -432,7 +432,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		ip4 := ip.IPv4Packet()
 		if ip4 == nil {
 			releaseBuffer(buf)
-			glog.Warningf("received IPv6 packet from TUN device")
+			zap.S().Warnf("received IPv6 packet from TUN device")
 			continue
 		}
 
@@ -443,7 +443,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		if !ok {
 			d.mutex.Unlock()
 			releaseBuffer(buf)
-			glog.Warningf("Unknown destination of packet: %s", dstip)
+			zap.S().Warnf("Unknown destination of packet: %s", dstip)
 			continue
 		}
 
@@ -452,7 +452,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 			close(group.ch)
 			d.mutex.Unlock()
 			releaseBuffer(buf)
-			glog.Infof("closed TUNDialerConnGroup for client %s", dstip)
+			zap.S().Infof("closed TUNDialerConnGroup for client %s", dstip)
 			continue
 		}
 		d.mutex.Unlock()
@@ -461,7 +461,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		case group.ch <- buf:
 		default:
 			releaseBuffer(buf)
-			glog.Warningf("Dropped packet for %s (buffer full)", dstip)
+			zap.S().Warnf("Dropped packet for %s (buffer full)", dstip)
 		}
 	}
 }
@@ -714,27 +714,32 @@ func dumpDNSMessage(ipv4 tcpip.IPv4Packet) {
 	udp := ipv4.TransportPacket().(tcpip.UDPPacket)
 	var parser dnsmessage.Parser
 	if _, err := parser.Start(udp.Payload()); err != nil {
-		glog.V(2).Infof("could not parse dns message: %s", err)
+		zap.S().Debugf("could not parse dns message: %s", err)
 		return
 	}
 
-	glog.V(2).Infof("DNS Packet: %s:%d -> %s:%d", ipv4.SrcIP(), udp.SrcPort(), ipv4.DstIP(), udp.DstPort())
+	// zap.S().Debugf("DNS Packet: %s:%d -> %s:%d", ipv4.SrcIP(), udp.SrcPort(), ipv4.DstIP(), udp.DstPort())
+
+	s := zap.S().With(
+		"src", fmt.Sprintf("%s:%d", ipv4.SrcIP(), udp.SrcPort()),
+		"dst", fmt.Sprintf("%s:%d", ipv4.DstIP(), udp.DstPort()),
+	)
 
 	questions, err := parser.AllQuestions()
 	if err != nil {
-		glog.V(2).Infof("could not parse dns questions: %s", err)
+		s.Debugf("could not parse dns questions: %s", err)
 	} else {
 		for _, question := range questions {
-			glog.V(2).Infof("%s", question.GoString())
+			s.Debugf("%s", question.GoString())
 		}
 	}
 
 	answers, err := parser.AllAnswers()
 	if err != nil {
-		glog.V(2).Infof("could not parse dns answers: %s", err)
+		s.Debugf("could not parse dns answers: %s", err)
 	} else {
 		for _, answer := range answers {
-			glog.V(2).Infof("%s", answer.GoString())
+			s.Debugf("%s", answer.GoString())
 		}
 	}
 }

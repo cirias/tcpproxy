@@ -5,7 +5,7 @@ import (
 	"net"
 	"syscall"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
 )
 
 func ListenTCPTunnel(secret, laddr, faddr string) (*TunnelListener, error) {
@@ -28,7 +28,7 @@ func ListenTCPTunnel(secret, laddr, faddr string) (*TunnelListener, error) {
 		fallbackAddr: fallbackAddr,
 	}
 
-	glog.Infof("created TCP Tunnel listener on %s", listener.Addr())
+	zap.S().Infof("created TCP Tunnel listener on %s", listener.Addr())
 
 	return tl, nil
 }
@@ -55,7 +55,7 @@ func NewTCPDialer(secret, laddr, raddr string) (*TunnelDialer, error) {
 		netDialer.LocalAddr = addr
 	}
 
-	glog.Infof("created Tunnel dialer to %s", raddr)
+	zap.S().Infof("created Tunnel dialer to %s", raddr)
 
 	return &TunnelDialer{
 		netDialer:  netDialer,

@@ -3,10 +3,11 @@ package transport
 import (
 	"bufio"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"sync"
+
+	"go.uber.org/zap"
 )
 
 type node struct {
@@ -76,7 +77,7 @@ func NewHostMatcherFromFile(filepath string) (*HostMatcher, error) {
 }
 
 func (m *HostMatcher) Reload() error {
-	log.Printf("reloading host matcher from %s", m.filepath)
+	zap.S().Infof("reloading host matcher from %s", m.filepath)
 	newSuffixes, err := loadSuffixes(m.filepath)
 	if err != nil {
 		return fmt.Errorf("failed to reload host matcher: %w", err)
@@ -91,7 +92,7 @@ func (m *HostMatcher) Reload() error {
 	m.root = newRoot
 	m.mu.Unlock()
 
-	log.Printf("host matcher reloaded successfully with %d suffixes", len(newSuffixes))
+	zap.S().Infof("host matcher reloaded successfully with %d suffixes", len(newSuffixes))
 	return nil
 }
 
@@ -139,7 +140,7 @@ func loadSuffixes(filepath string) ([]string, error) {
 			continue
 		}
 
-		log.Printf("add suffix: %s", line)
+		zap.S().Debugf("add suffix: %s", line)
 		suffixes = append(suffixes, line)
 	}
 	return suffixes, nil

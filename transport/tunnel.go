@@ -7,13 +7,12 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
 )
 
 type TunnelInitialPacket struct {
@@ -110,7 +109,7 @@ func (pkt *TunnelInitialPacket) Encode(w io.Writer) error {
 		return fmt.Errorf("could not write secret hash: %w", err)
 	}
 
-	log.Printf("Encode tunnel initial packet: %s %s", pkt.DstAddr.Network(), pkt.DstAddr.String())
+	zap.S().Debugf("Encode tunnel initial packet: %s %s", pkt.DstAddr.Network(), pkt.DstAddr.String())
 	if _, err := w.Write([]byte(pkt.DstAddr.Network() + ":" + pkt.DstAddr.String() + "\r\n")); err != nil {
 		return fmt.Errorf("could not write destination address: %w", err)
 	}
@@ -178,7 +177,7 @@ func (c *TunnelServerHandshaker) Handshake() (conn net.Conn, raddr net.Addr, err
 			return nil, nil, fmt.Errorf("could not decode initial packet: %w", err)
 		}
 
-		glog.Infof("fallback %s -> %s: %s", c.Conn.RemoteAddr(), c.listener.fallbackAddr, err)
+		zap.S().Infof("fallback %s -> %s: %s", c.Conn.RemoteAddr(), c.listener.fallbackAddr, err)
 		de := err.(*decodeError)
 		return &TunnelServerConn{c.Conn, de.scanned}, c.listener.fallbackAddr, nil
 	}

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
 	wgtun "golang.zx2c4.com/wireguard/tun"
@@ -55,34 +55,34 @@ func TestTun(t *testing.T) {
 
 	go func() {
 		if err := TUNReadPacketsRoutine(context.Background(), tun, tcpListener, ipListener); err != nil {
-			fmt.Println(err)
+			zap.S().Info(err)
 		}
 	}()
 
 	{
 		g := new(errgroup.Group)
 		g.Go(func() error {
-			fmt.Println("accepting tcp")
+			zap.S().Info("accepting tcp")
 			handshaker, err := tcpListener.Accept()
 			if err != nil {
 				return err
 			}
 
-			fmt.Println(handshaker.RemoteAddr().String())
+			zap.S().Info(handshaker.RemoteAddr().String())
 
 			c, raddr, err := handshaker.Handshake()
 			if err != nil {
 				return err
 			}
 			defer c.Close()
-			fmt.Println(raddr.String())
+			zap.S().Info(raddr.String())
 
 			b := make([]byte, 10)
 			n, err := c.Read(b)
 			if err != nil {
 				return err
 			}
-			fmt.Println(string(b[:n]))
+			zap.S().Info(string(b[:n]))
 
 			if _, err := c.Write([]byte("world")); err != nil {
 				return err
@@ -93,7 +93,7 @@ func TestTun(t *testing.T) {
 		g.Go(func() error {
 			time.Sleep(time.Second)
 
-			fmt.Println("dialing")
+			zap.S().Info("dialing")
 			c, err := net.Dial("tcp", "1.1.1.1:443")
 			if err != nil {
 				return err
@@ -109,7 +109,7 @@ func TestTun(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			fmt.Println(string(b[:n]))
+			zap.S().Info(string(b[:n]))
 
 			return nil
 		})
@@ -124,13 +124,13 @@ func TestTun(t *testing.T) {
 	{
 		g := new(errgroup.Group)
 		g.Go(func() error {
-			fmt.Println("accepting ip conn")
+			zap.S().Info("accepting ip conn")
 			handshaker, err := ipListener.Accept()
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("handshaking with", handshaker.RemoteAddr())
+			zap.S().Info("handshaking with", handshaker.RemoteAddr())
 
 			c, raddr, err := handshaker.Handshake()
 			if err != nil {
@@ -281,7 +281,7 @@ func enableDefaultRoute(ifname string) error {
 		return fmt.Errorf("could not set route table for tun device: %w", err)
 	}
 
-	glog.Infof("enabled default route to %s", ifname)
+	zap.S().Infof("enabled default route to %s", ifname)
 
 	return nil
 }

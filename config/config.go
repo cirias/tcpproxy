@@ -9,13 +9,19 @@ import (
 )
 
 type Config struct {
-	Mode    string       `yaml:"mode"`
-	Secret  string       `yaml:"secret"`
-	Timeout string       `yaml:"timeout"` // Duration as string
-	CACert  string       `yaml:"cacert,omitempty"`
-	TUN     TUNConfig    `yaml:"tun"`
-	Client  ClientConfig `yaml:"client,omitempty"`
-	Server  ServerConfig `yaml:"server,omitempty"`
+	Mode    string        `yaml:"mode"`
+	Secret  string        `yaml:"secret"`
+	Timeout string        `yaml:"timeout"` // Duration as string
+	CACert  string        `yaml:"cacert,omitempty"`
+	Logging LoggingConfig `yaml:"logging"`
+	TUN     TUNConfig     `yaml:"tun"`
+	Client  ClientConfig  `yaml:"client,omitempty"`
+	Server  ServerConfig  `yaml:"server,omitempty"`
+}
+
+type LoggingConfig struct {
+	Level    string `yaml:"level"`    // "debug", "info", "warn", "error"
+	Encoding string `yaml:"encoding"` // "json", "console"
 }
 
 type TUNConfig struct {
@@ -52,6 +58,12 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	// Set defaults
+	if cfg.Logging.Level == "" {
+		cfg.Logging.Level = "info"
+	}
+	if cfg.Logging.Encoding == "" {
+		cfg.Logging.Encoding = "console"
+	}
 	if cfg.TUN.MTU == 0 {
 		cfg.TUN.MTU = 1420
 	}

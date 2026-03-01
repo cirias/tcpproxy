@@ -1,6 +1,9 @@
 mode: server
 secret: mysecretpassword
 timeout: 1h
+logging:
+  level: info
+  encoding: console
 tun:
   name: tun1
   ip: 10.0.0.254/24
@@ -9,3 +12,10 @@ server:
   local_addr: 0.0.0.0:443
   cert: ./ssl/server.crt
   key: ./ssl/server.key
+dns_resolvers:
+  - server_addr: 1.1.1.1
+    name: cloudflare
+hosts_groups:
+  - filepath: netflix.conf
+    dns_resolver: cloudflare
+    name: netflix

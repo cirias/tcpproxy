@@ -2,8 +2,9 @@ package transport
 
 import (
 	"fmt"
-	"log"
 	"net"
+
+	"go.uber.org/zap"
 )
 
 type TUNTCPDialer struct {
@@ -12,7 +13,7 @@ type TUNTCPDialer struct {
 }
 
 func (d *TUNTCPDialer) Dial(raddr net.Addr) (net.Conn, error) {
-	log.Printf("dail %s %s", raddr.Network(), raddr.String())
+	zap.S().Debugf("dail %s %s", raddr.Network(), raddr.String())
 	switch raddr.Network() {
 	case "tcp", "tcp4", "tcp6":
 		return d.TCP.Dial(raddr)

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
 )
 
 const tcpproxyBypassMark int = 0x00100
@@ -99,7 +99,7 @@ func ListenTLSTunnel(secret, laddr, faddr string, config *tls.Config) (*TunnelLi
 		fallbackAddr: fallbackAddr,
 	}
 
-	glog.Infof("created TLS Tunnel listener on %s", listener.Addr())
+	zap.S().Infof("created TLS Tunnel listener on %s", listener.Addr())
 
 	return tl, nil
 }
@@ -128,7 +128,7 @@ func (l *TLSListener) Accept() (c net.Conn, err error) {
 		return nil, fmt.Errorf("could not set keepalive period: %w", err)
 	}
 
-	glog.V(1).Infof("enabled keekalive on connection from %s", conn.RemoteAddr())
+	zap.S().Debugf("enabled keekalive on connection from %s", conn.RemoteAddr())
 
 	return tls.Server(conn, l.config), nil
 }
@@ -187,7 +187,7 @@ func NewTLSTunnelDialerWithCert(secret, laddr, raddr, serverName string, caCertB
 		Config:    config,
 	}
 
-	glog.Infof("created Tunnel dialer to %s", raddr)
+	zap.S().Infof("created Tunnel dialer to %s", raddr)
 
 	return &TunnelDialer{
 		netDialer:  dialer,

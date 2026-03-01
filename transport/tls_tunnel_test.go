@@ -6,13 +6,14 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"log"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 func generateTestCert(t *testing.T, dir string) (string, string, []byte) {
@@ -88,21 +89,21 @@ func TestTLSTunnel(t *testing.T) {
 
 		conn, err := dialer.Dial(&testAddr)
 		if err != nil {
-			log.Fatal(err)
+			zap.S().Fatal(err)
 		}
 		defer conn.Close()
 
 		if _, err := conn.Write([]byte(testTexts[0])); err != nil {
-			log.Fatal(err)
+			zap.S().Fatal(err)
 		}
 
 		b := make([]byte, 4096)
 		n, err := conn.Read(b)
 		if err != nil {
-			log.Fatal(err)
+			zap.S().Fatal(err)
 		}
 		if string(b[:n]) != testTexts[1] {
-			log.Fatal("wrong read value from client", string(b[:n]))
+			zap.S().Fatal("wrong read value from client", string(b[:n]))
 		}
 	}()
 

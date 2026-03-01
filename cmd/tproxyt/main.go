@@ -4,21 +4,21 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/http"
+	_ "net/http/pprof"
 	"os"
 	"os/signal"
 	"strconv"
 	"syscall"
 
-	"github.com/golang/glog"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"golang.org/x/sync/errgroup"
 
 	wgtun "golang.zx2c4.com/wireguard/tun"
 
 	"github.com/cirias/tcpproxy/config"
 	"github.com/cirias/tcpproxy/transport"
-
-	"net/http"
-	_ "net/http/pprof"
 )
 
 const ExitSetupFailed = 1
@@ -43,12 +43,19 @@ func main() {
 
 	cfg, err := config.LoadConfig(*configFlag)
 	if err != nil {
-		glog.Fatalf("failed to load config: %v", err)
+		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
+		os.Exit(ExitSetupFailed)
 	}
-	glog.Infof("Loaded config from %s: %+v", *configFlag, cfg)
+
+	if err := initLogger(cfg.Logging); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to initialize logger: %v\n", err)
+		os.Exit(ExitSetupFailed)
+	}
+
+	zap.S().Infof("Loaded config from %s: %+v", *configFlag, cfg)
 
 	go func() {
-		glog.Fatalf("failed to serve pprof: %s", http.ListenAndServe("localhost:6060", nil))
+		zap.S().Fatalf("failed to serve pprof: %s", http.ListenAndServe("localhost:6060", nil))
 	}()
 
 	var run func(*config.Config, wgtun.Device) error
@@ -58,7 +65,7 @@ func main() {
 	case "server":
 		run = server
 	default:
-		fmt.Printf("Invalid mode in config: %s\n", cfg.Mode)
+		zap.S().Errorf("Invalid mode in config: %s", cfg.Mode)
 		os.Exit(ExitSetupFailed)
 	}
 
@@ -68,7 +75,7 @@ func main() {
 
 	tun, err := createTUN(cfg.TUN)
 	if err != nil {
-		glog.Fatalf("could not create TUN device: %s", err)
+		zap.S().Fatalf("could not create TUN device: %s", err)
 	}
 
 	if !*foreground {
@@ -93,7 +100,7 @@ func main() {
 
 		path, err := os.Executable()
 		if err != nil {
-			glog.Errorf("Failed to determine executable: %v", err)
+			zap.S().Errorf("Failed to determine executable: %v", err)
 			os.Exit(ExitSetupFailed)
 		}
 
@@ -103,7 +110,7 @@ func main() {
 			attr,
 		)
 		if err != nil {
-			glog.Errorf("Failed to daemonize: %v", err)
+			zap.S().Errorf("Failed to daemonize: %v", err)
 			os.Exit(ExitSetupFailed)
 		}
 		process.Release()
@@ -116,9 +123,34 @@ func main() {
 			break
 		}
 	}
-	glog.Infof("TUN device up")
+	zap.S().Infof("TUN device up")
 
-	glog.Fatalln(run(cfg, tun))
+	if err := run(cfg, tun); err != nil {
+		zap.S().Fatal(err)
+	}
+}
+
+func initLogger(cfg config.LoggingConfig) error {
+	var level zapcore.Level
+	if err := level.UnmarshalText([]byte(cfg.Level)); err != nil {
+		return fmt.Errorf("invalid log level: %w", err)
+	}
+
+	encoderConfig := zap.NewProductionEncoderConfig()
+	encoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
+
+	var encoder zapcore.Encoder
+	if cfg.Encoding == "json" {
+		encoder = zapcore.NewJSONEncoder(encoderConfig)
+	} else {
+		encoder = zapcore.NewConsoleEncoder(encoderConfig)
+	}
+
+	core := zapcore.NewCore(encoder, zapcore.Lock(os.Stderr), level)
+	logger := zap.New(core)
+
+	zap.ReplaceGlobals(logger)
+	return nil
 }
 
 func createTUN(tunConfig config.TUNConfig) (wgtun.Device, error) {
@@ -170,9 +202,9 @@ func client(cfg *config.Config, tun wgtun.Device) error {
 		signal.Notify(c, syscall.SIGHUP)
 		go func() {
 			for range c {
-				glog.Info("Received SIGHUP, reloading host matcher rules")
+				zap.S().Info("Received SIGHUP, reloading host matcher rules")
 				if err := tlsListener.Reload(); err != nil {
-					glog.Errorf("Failed to reload host matcher: %v", err)
+					zap.S().Errorf("Failed to reload host matcher: %v", err)
 				}
 			}
 		}()
@@ -218,9 +250,9 @@ func server(cfg *config.Config, tun wgtun.Device) error {
 		signal.Notify(c, syscall.SIGHUP)
 		go func() {
 			for range c {
-				glog.Info("Received SIGHUP, reloading IPv6 host matcher rules")
+				zap.S().Info("Received SIGHUP, reloading IPv6 host matcher rules")
 				if err := ipv6TCPDialer.Reload(); err != nil {
-					glog.Errorf("Failed to reload IPv6 host matcher: %v", err)
+					zap.S().Errorf("Failed to reload IPv6 host matcher: %v", err)
 				}
 			}
 		}()

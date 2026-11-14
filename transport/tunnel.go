@@ -178,6 +178,7 @@ func (c *TunnelServerHandshaker) Handshake() (conn net.Conn, raddr net.Addr, err
 			return nil, nil, fmt.Errorf("could not decode initial packet: %w", err)
 		}
 
+		DefaultMetrics.IncFallbackConnections()
 		glog.Infof("fallback %s -> %s: %s", c.Conn.RemoteAddr(), c.listener.fallbackAddr, err)
 		de := err.(*decodeError)
 		return &TunnelServerConn{c.Conn, de.scanned}, c.listener.fallbackAddr, nil

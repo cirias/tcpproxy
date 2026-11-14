@@ -35,6 +35,7 @@ var cacert = flag.String("cacert", "", "path of the CA cert file for verify clie
 var tname = flag.String("tun", "", "TUN device name")
 var tunip = flag.String("tunip", "", "TUN device IP address in CIDR")
 var timeout = flag.Duration("timeout", 0, "connection timeout (default 1h)")
+var metricsaddr = flag.String("metricsaddr", "localhost:6060", "metrics and pprof listening address (empty to disable)")
 
 // client
 var raddr = flag.String("raddr", "", "remote connecting address")
@@ -56,10 +57,6 @@ func main() {
 	glog.Infof("Starting tproxyt with args: %v", os.Args)
 	glog.Infof("Config: mode=%s, tun=%s, tunip=%s, laddr=%s, raddr=%s, foreground=%v",
 		*mode, *tname, *tunip, *laddr, *raddr, *foreground)
-
-	go func() {
-		glog.Fatalf("failed to serve pprof: %s", http.ListenAndServe("localhost:6060", nil))
-	}()
 
 	var run func(wgtun.Device) error
 	switch *mode {
@@ -127,6 +124,16 @@ func main() {
 		}
 		process.Release()
 		return
+	}
+
+	if *metricsaddr != "" {
+		http.Handle("/metrics", transport.DefaultMetrics.Handler())
+		go func(addr string) {
+			glog.Infof("serving metrics and pprof on %s", addr)
+			if err := http.ListenAndServe(addr, nil); err != nil {
+				glog.Errorf("failed to serve metrics and pprof on %s: %s", addr, err)
+			}
+		}(*metricsaddr)
 	}
 
 	for {

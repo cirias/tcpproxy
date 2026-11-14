@@ -45,6 +45,14 @@ type RoundTripper struct {
 	Listeners []Listener
 	Dialer    Dialer
 	Timeout   time.Duration
+	Metrics   *Metrics
+}
+
+func (rt *RoundTripper) metrics() *Metrics {
+	if rt.Metrics != nil {
+		return rt.Metrics
+	}
+	return DefaultMetrics
 }
 
 func (rt *RoundTripper) RoundTrip(ctx context.Context) error {
@@ -79,23 +87,29 @@ func (rt *RoundTripper) RoundTrip(ctx context.Context) error {
 }
 
 func (rt *RoundTripper) handle(handshaker Handshaker) error {
+	m := rt.metrics()
+	m.IncConnections()
+
 	glog.Infof("handle handshaker [from %s]", handshaker.RemoteAddr())
 	inConn, raddr, err := handshaker.Handshake()
 	if err != nil {
+		m.IncHandshakeErrors()
 		return fmt.Errorf("could not handshake [from %s]: %w", handshaker.RemoteAddr(), err)
 	}
 
 	outConn, err := rt.Dialer.Dial(raddr)
 	if err != nil {
+		m.IncDialErrors()
 		return fmt.Errorf("could not dial: %w", err)
 	}
 
 	start := time.Now()
 	glog.Infof("connected through proxy [%s <-> %s]", handshaker.RemoteAddr(), raddr)
 
-	var tx, rx int64
+	liveConn := m.TrackConnection(handshaker.RemoteAddr(), raddr)
 	defer func() {
-		glog.Infof("connection closed [%s <-> %s] duration=%s tx=%d rx=%d", handshaker.RemoteAddr(), raddr, time.Since(start), tx, rx)
+		liveConn.Close()
+		glog.Infof("connection closed [%s <-> %s] duration=%s tx=%d rx=%d", handshaker.RemoteAddr(), raddr, time.Since(start), liveConn.TxBytes(), liveConn.RxBytes())
 	}()
 
 	errOnce := sync.Once{}
@@ -105,8 +119,7 @@ func (rt *RoundTripper) handle(handshaker Handshaker) error {
 		defer wg.Done()
 		defer inConn.Close()
 		defer outConn.Close()
-		n, e := copyConn("->", inConn, outConn, rt.Timeout)
-		tx = n
+		_, e := copyConn("->", inConn, outConn, rt.Timeout, liveConn.AddTx)
 		errOnce.Do(func() {
 			err = e
 		})
@@ -116,8 +129,7 @@ func (rt *RoundTripper) handle(handshaker Handshaker) error {
 		defer wg.Done()
 		defer inConn.Close()
 		defer outConn.Close()
-		n, e := copyConn("<-", outConn, inConn, rt.Timeout)
-		rx = n
+		_, e := copyConn("<-", outConn, inConn, rt.Timeout, liveConn.AddRx)
 		errOnce.Do(func() {
 			err = e
 		})
@@ -128,7 +140,7 @@ func (rt *RoundTripper) handle(handshaker Handshaker) error {
 	return err
 }
 
-func copyConn(prefix string, i, o net.Conn, timeout time.Duration) (int64, error) {
+func copyConn(prefix string, i, o net.Conn, timeout time.Duration, onWrite func(int64)) (int64, error) {
 	if timeout == 0 {
 		timeout = time.Hour
 	}
@@ -158,6 +170,9 @@ func copyConn(prefix string, i, o net.Conn, timeout time.Duration) (int64, error
 			glog.Infof("%s writing to %s", prefix, o.RemoteAddr())
 		}
 		m, err := o.Write(b[:n])
+		if m > 0 && onWrite != nil {
+			onWrite(int64(m))
+		}
 		if err != nil {
 			return total, fmt.Errorf("%s could not write to %s: %w", prefix, o.RemoteAddr(), err)
 		}

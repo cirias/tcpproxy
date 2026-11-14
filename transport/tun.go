@@ -443,6 +443,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		if !ok {
 			d.mutex.Unlock()
 			releaseBuffer(buf)
+			DefaultMetrics.IncTUNUnknownDestPackets()
 			glog.Warningf("Unknown destination of packet: %s", dstip)
 			continue
 		}
@@ -461,6 +462,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		case group.ch <- buf:
 		default:
 			releaseBuffer(buf)
+			DefaultMetrics.IncTUNDroppedPackets()
 			glog.Warningf("Dropped packet for %s (buffer full)", dstip)
 		}
 	}

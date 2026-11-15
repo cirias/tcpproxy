@@ -2,10 +2,9 @@ package transport
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"syscall"
-
-	"github.com/golang/glog"
 )
 
 func ListenTCPTunnel(secret, laddr, faddr string) (*TunnelListener, error) {
@@ -28,7 +27,7 @@ func ListenTCPTunnel(secret, laddr, faddr string) (*TunnelListener, error) {
 		fallbackAddr: fallbackAddr,
 	}
 
-	glog.Infof("created TCP Tunnel listener on %s", listener.Addr())
+	slog.Info("created TCP Tunnel listener", "addr", listener.Addr())
 
 	return tl, nil
 }
@@ -55,7 +54,7 @@ func NewTCPDialer(secret, laddr, raddr string) (*TunnelDialer, error) {
 		netDialer.LocalAddr = addr
 	}
 
-	glog.Infof("created Tunnel dialer to %s", raddr)
+	slog.Info("created Tunnel dialer", "raddr", raddr)
 
 	return &TunnelDialer{
 		netDialer:  netDialer,

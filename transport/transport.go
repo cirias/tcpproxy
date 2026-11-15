@@ -5,13 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
-
-	"github.com/golang/glog"
 )
 
 var copyBufPool = sync.Pool{
@@ -76,7 +75,7 @@ func (rt *RoundTripper) RoundTrip(ctx context.Context) error {
 				g.Go(func() error {
 					defer h.Close()
 					if err := rt.handle(h); err != nil && !errors.Is(err, io.EOF) {
-						glog.Errorln(err)
+						slog.Error("connection handling failed", "err", err)
 					}
 					return nil
 				})
@@ -90,7 +89,7 @@ func (rt *RoundTripper) handle(handshaker Handshaker) error {
 	m := rt.metrics()
 	m.IncConnections()
 
-	glog.Infof("handle handshaker [from %s]", handshaker.RemoteAddr())
+	slog.Info("handle handshaker", "src", handshaker.RemoteAddr())
 	inConn, raddr, err := handshaker.Handshake()
 	if err != nil {
 		m.IncHandshakeErrors()
@@ -104,12 +103,18 @@ func (rt *RoundTripper) handle(handshaker Handshaker) error {
 	}
 
 	start := time.Now()
-	glog.Infof("connected through proxy [%s <-> %s]", handshaker.RemoteAddr(), raddr)
+	slog.Info("connected through proxy", "src", handshaker.RemoteAddr(), "dst", raddr)
 
 	liveConn := m.TrackConnection(handshaker.RemoteAddr(), raddr)
 	defer func() {
 		liveConn.Close()
-		glog.Infof("connection closed [%s <-> %s] duration=%s tx=%d rx=%d", handshaker.RemoteAddr(), raddr, time.Since(start), liveConn.TxBytes(), liveConn.RxBytes())
+		slog.Info("connection closed",
+			"src", handshaker.RemoteAddr(),
+			"dst", raddr,
+			"duration", time.Since(start),
+			"tx", liveConn.TxBytes(),
+			"rx", liveConn.RxBytes(),
+		)
 	}()
 
 	errOnce := sync.Once{}
@@ -152,22 +157,13 @@ func copyConn(prefix string, i, o net.Conn, timeout time.Duration, onWrite func(
 		if err := i.SetDeadline(time.Now().Add(timeout)); err != nil {
 			return total, fmt.Errorf("%s could not set deadline when read from %s: %w", prefix, i.RemoteAddr(), err)
 		}
-		if glog.V(3) {
-			glog.Infof("%s reading from %s", prefix, i.RemoteAddr())
-		}
 		n, err := i.Read(b)
 		if err != nil {
 			return total, fmt.Errorf("%s could not read from %s: %w", prefix, i.RemoteAddr(), err)
 		}
-		if glog.V(3) {
-			glog.Infof("%s read bytes from %s: %d", prefix, i.RemoteAddr(), n)
-		}
 
 		if err := o.SetDeadline(time.Now().Add(timeout)); err != nil {
 			return total, fmt.Errorf("%s could not set deadline when write to %s: %w", prefix, o.RemoteAddr(), err)
-		}
-		if glog.V(3) {
-			glog.Infof("%s writing to %s", prefix, o.RemoteAddr())
 		}
 		m, err := o.Write(b[:n])
 		if m > 0 && onWrite != nil {
@@ -175,9 +171,6 @@ func copyConn(prefix string, i, o net.Conn, timeout time.Duration, onWrite func(
 		}
 		if err != nil {
 			return total, fmt.Errorf("%s could not write to %s: %w", prefix, o.RemoteAddr(), err)
-		}
-		if glog.V(3) {
-			glog.Infof("%s written bytes to %s: %d", prefix, o.RemoteAddr(), m)
 		}
 		total += int64(m)
 	}

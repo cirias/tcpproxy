@@ -6,15 +6,14 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"sync"
 	"time"
 	"unsafe"
 
-	"github.com/golang/glog"
-
-	"golang.org/x/net/dns/dnsmessage"
 	"golang.zx2c4.com/wireguard/tun"
 
 	"github.com/cirias/tcpproxy/tcpip"
@@ -48,8 +47,6 @@ func TUNReadPacketsRoutine(ctx context.Context, tun tun.Device, tcpl *TUNTCPList
 			releaseBuffer(buf)
 			continue
 		}
-
-		dumpDNSMessage(ipv4)
 
 		if tcpl != nil {
 			if ipv4.Protocol() == tcpip.ProtocolTCP {
@@ -86,7 +83,7 @@ func NewTUNTCPListener(tun tun.Device, tunAddr, virtualClientIPAddr string, lpor
 	if err != nil {
 		return nil, fmt.Errorf("could not create TCP listener: %w", err)
 	}
-	glog.Infof("created TUN TCP listener, virtualClientIP=%s laddr=%s", virtualClientIP, listener.Addr())
+	slog.Info("created TUN TCP listener", "virtual_client_ip", virtualClientIP, "laddr", listener.Addr())
 
 	l := &TUNTCPListener{
 		listener: listener,
@@ -97,11 +94,12 @@ func NewTUNTCPListener(tun tun.Device, tunAddr, virtualClientIPAddr string, lpor
 
 		pktCh: make(chan *PacketBuf, 0),
 	}
-	glog.Infof("sizeof l.clientPortToDstAddr=%d", unsafe.Sizeof(l.clientPortToDstAddr))
+	slog.Debug("allocated clientPortToDstAddr", "size_bytes", unsafe.Sizeof(l.clientPortToDstAddr))
 
 	go func() {
 		if err := l.mapTCPPackets(); err != nil {
-			glog.Fatalln(err)
+			slog.Error("failed mapping TCP packets", "err", err)
+			os.Exit(1)
 		}
 	}()
 
@@ -226,11 +224,11 @@ func (l *TUNTCPListener) mapOneTCPPacket(buf *PacketBuf) error {
 		// translate packets came from kernel TCP stack
 
 		if tcp.SYN() && !tcp.ACK() {
-			glog.Infof("initialize connection state for %s:%d to %s:%d", l.tunIP, srcPort, dstIP, dstPort)
+			slog.Info("initialize connection state", "src_ip", l.tunIP, "src_port", srcPort, "dst_ip", dstIP, "dst_port", dstPort)
 
 			dst, ok := netip.AddrFromSlice(dstIP)
 			if !ok {
-				glog.Errorf("could not convert net.IP to netip.Addr: %s", dstIP)
+				slog.Error("could not convert net.IP to netip.Addr", "dst_ip", dstIP)
 			}
 
 			{
@@ -301,11 +299,11 @@ func (l *TUNIPListener) Accept() (Handshaker, error) {
 	var ok bool
 	select {
 	case <-l.closed:
-		glog.Infof("TUNIPListener is closed")
+		slog.Info("TUNIPListener is closed")
 		return nil, io.EOF
 	case buf, ok = <-l.pktCh:
 		if !ok {
-			glog.Infof("TUNIPListener input packet channel is closed")
+			slog.Info("TUNIPListener input packet channel is closed")
 			return nil, io.EOF
 		}
 	}
@@ -393,7 +391,6 @@ func (r *PacketReader) Read(p []byte, offset int) (int, error) {
 }
 
 func NewTUNIPDialer(tun tun.Device) *TUNIPDialer {
-	// glog.Infof("created TUN IP dialer on %s", t.name)
 	return &TUNIPDialer{
 		tun:       tun,
 		ipToGroup: make(map[netip.Addr]*TUNIPDailerConnGroup),
@@ -432,7 +429,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		ip4 := ip.IPv4Packet()
 		if ip4 == nil {
 			releaseBuffer(buf)
-			glog.Warningf("received IPv6 packet from TUN device")
+			slog.Warn("received IPv6 packet from TUN device")
 			continue
 		}
 
@@ -444,7 +441,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 			d.mutex.Unlock()
 			releaseBuffer(buf)
 			DefaultMetrics.IncTUNUnknownDestPackets()
-			glog.Warningf("Unknown destination of packet: %s", dstip)
+			slog.Warn("unknown destination of packet", "dst_ip", dstip)
 			continue
 		}
 
@@ -453,7 +450,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 			close(group.ch)
 			d.mutex.Unlock()
 			releaseBuffer(buf)
-			glog.Infof("closed TUNDialerConnGroup for client %s", dstip)
+			slog.Info("closed TUNDialerConnGroup for client", "dst_ip", dstip)
 			continue
 		}
 		d.mutex.Unlock()
@@ -463,7 +460,7 @@ func (d *TUNIPDialer) ReadPacketsRoutine(ctx context.Context) error {
 		default:
 			releaseBuffer(buf)
 			DefaultMetrics.IncTUNDroppedPackets()
-			glog.Warningf("Dropped packet for %s (buffer full)", dstip)
+			slog.Warn("dropped packet (buffer full)", "dst_ip", dstip)
 		}
 	}
 }
@@ -649,11 +646,6 @@ func (c *TUNIPConn) Write(b []byte) (int, error) {
 
 		ipPacketBytes := c.wbuf.Next(headerLength + n)
 
-		ip := tcpip.IPPacket(ipPacketBytes[headerLength:])
-		if ip.Version() == 4 {
-			dumpDNSMessage(ip.IPv4Packet())
-		}
-
 		if _, err := c.w.Write(ipPacketBytes, headerLength); err != nil {
 			return len(b), err
 		}
@@ -708,35 +700,3 @@ type OffsetWriter interface {
 	Write([]byte, int) (int, error)
 }
 
-func dumpDNSMessage(ipv4 tcpip.IPv4Packet) {
-	if ipv4.Protocol() != tcpip.ProtocolUDP {
-		return
-	}
-
-	udp := ipv4.TransportPacket().(tcpip.UDPPacket)
-	var parser dnsmessage.Parser
-	if _, err := parser.Start(udp.Payload()); err != nil {
-		glog.V(2).Infof("could not parse dns message: %s", err)
-		return
-	}
-
-	glog.V(2).Infof("DNS Packet: %s:%d -> %s:%d", ipv4.SrcIP(), udp.SrcPort(), ipv4.DstIP(), udp.DstPort())
-
-	questions, err := parser.AllQuestions()
-	if err != nil {
-		glog.V(2).Infof("could not parse dns questions: %s", err)
-	} else {
-		for _, question := range questions {
-			glog.V(2).Infof("%s", question.GoString())
-		}
-	}
-
-	answers, err := parser.AllAnswers()
-	if err != nil {
-		glog.V(2).Infof("could not parse dns answers: %s", err)
-	} else {
-		for _, answer := range answers {
-			glog.V(2).Infof("%s", answer.GoString())
-		}
-	}
-}

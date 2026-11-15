@@ -3,7 +3,7 @@ package transport
 import (
 	"bufio"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 )
@@ -29,7 +29,7 @@ func NewHostMatcherFromFile(filepath string) (*HostMatcher, error) {
 			continue
 		}
 
-		log.Printf("add suffix: %s", line)
+		slog.Debug("add suffix", "suffix", line)
 		suffixes = append(suffixes, line)
 	}
 
@@ -40,7 +40,7 @@ func NewHostMatcherFromFile(filepath string) (*HostMatcher, error) {
 func (m *HostMatcher) Matches(host string) bool {
 	for _, suf := range m.suffixes {
 		if strings.HasSuffix(host, suf) {
-			log.Printf("host %s matches suffix %s", host, suf)
+			slog.Debug("host matches suffix", "host", host, "suffix", suf)
 			return true
 		}
 	}

@@ -2,7 +2,7 @@ package transport
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 )
 
@@ -12,7 +12,7 @@ type TUNTCPDialer struct {
 }
 
 func (d *TUNTCPDialer) Dial(raddr net.Addr) (net.Conn, error) {
-	log.Printf("dail %s %s", raddr.Network(), raddr.String())
+	slog.Debug("dial", "network", raddr.Network(), "addr", raddr.String())
 	switch raddr.Network() {
 	case "tcp", "tcp4", "tcp6":
 		return d.TCP.Dial(raddr)

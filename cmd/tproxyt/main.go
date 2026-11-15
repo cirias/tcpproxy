@@ -4,11 +4,11 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"syscall"
 
-	"github.com/golang/glog"
 	"golang.org/x/sync/errgroup"
 
 	wgtun "golang.zx2c4.com/wireguard/tun"
@@ -29,6 +29,7 @@ const (
 const DefaultMTU = 1420
 
 var foreground = flag.Bool("foreground", false, "Run process in foreground. Default false")
+var debug = flag.Bool("debug", false, "enable debug logging")
 var mode = flag.String("mode", "", "server or client")
 var secret = flag.String("secret", "", "secret shared with client")
 var cacert = flag.String("cacert", "", "path of the CA cert file for verify client/server cert (optional)")
@@ -54,9 +55,23 @@ var ipv6hosts = flag.String("ipv6hosts", "", "path of the ipv6 hosts list file")
 func main() {
 	flag.Parse()
 
-	glog.Infof("Starting tproxyt with args: %v", os.Args)
-	glog.Infof("Config: mode=%s, tun=%s, tunip=%s, laddr=%s, raddr=%s, foreground=%v",
-		*mode, *tname, *tunip, *laddr, *raddr, *foreground)
+	logLevel := slog.LevelInfo
+	if *debug {
+		logLevel = slog.LevelDebug
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level: logLevel,
+	})))
+
+	slog.Info("Starting tproxyt", "args", os.Args)
+	slog.Info("Config",
+		"mode", *mode,
+		"tun", *tname,
+		"tunip", *tunip,
+		"laddr", *laddr,
+		"raddr", *raddr,
+		"foreground", *foreground,
+	)
 
 	var run func(wgtun.Device) error
 	switch *mode {
@@ -75,7 +90,8 @@ func main() {
 
 	tun, err := createTUN()
 	if err != nil {
-		glog.Fatalf("could not create TUN device: %s", err)
+		slog.Error("could not create TUN device", "err", err)
+		os.Exit(ExitSetupFailed)
 	}
 
 	if !*foreground {
@@ -109,7 +125,7 @@ func main() {
 
 		path, err := os.Executable()
 		if err != nil {
-			glog.Errorf("Failed to determine executable: %v", err)
+			slog.Error("Failed to determine executable", "err", err)
 			os.Exit(ExitSetupFailed)
 		}
 
@@ -119,7 +135,7 @@ func main() {
 			attr,
 		)
 		if err != nil {
-			glog.Errorf("Failed to daemonize: %v", err)
+			slog.Error("Failed to daemonize", "err", err)
 			os.Exit(ExitSetupFailed)
 		}
 		process.Release()
@@ -129,9 +145,9 @@ func main() {
 	if *metricsaddr != "" {
 		http.Handle("/metrics", transport.DefaultMetrics.Handler())
 		go func(addr string) {
-			glog.Infof("serving metrics and pprof on %s", addr)
+			slog.Info("serving metrics and pprof", "addr", addr)
 			if err := http.ListenAndServe(addr, nil); err != nil {
-				glog.Errorf("failed to serve metrics and pprof on %s: %s", addr, err)
+				slog.Error("failed to serve metrics and pprof", "addr", addr, "err", err)
 			}
 		}(*metricsaddr)
 	}
@@ -144,9 +160,12 @@ func main() {
 			break
 		}
 	}
-	glog.Infof("TUN device up")
+	slog.Info("TUN device up")
 
-	glog.Fatalln(run(tun))
+	if err := run(tun); err != nil {
+		slog.Error("tproxyt exited with error", "err", err)
+		os.Exit(1)
+	}
 }
 
 func createTUN() (wgtun.Device, error) {

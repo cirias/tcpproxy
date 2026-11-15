@@ -7,13 +7,11 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/golang/glog"
 )
 
 type TunnelInitialPacket struct {
@@ -110,7 +108,7 @@ func (pkt *TunnelInitialPacket) Encode(w io.Writer) error {
 		return fmt.Errorf("could not write secret hash: %w", err)
 	}
 
-	log.Printf("Encode tunnel initial packet: %s %s", pkt.DstAddr.Network(), pkt.DstAddr.String())
+	slog.Debug("Encode tunnel initial packet", "network", pkt.DstAddr.Network(), "dst", pkt.DstAddr.String())
 	if _, err := w.Write([]byte(pkt.DstAddr.Network() + ":" + pkt.DstAddr.String() + "\r\n")); err != nil {
 		return fmt.Errorf("could not write destination address: %w", err)
 	}
@@ -179,7 +177,7 @@ func (c *TunnelServerHandshaker) Handshake() (conn net.Conn, raddr net.Addr, err
 		}
 
 		DefaultMetrics.IncFallbackConnections()
-		glog.Infof("fallback %s -> %s: %s", c.Conn.RemoteAddr(), c.listener.fallbackAddr, err)
+		slog.Info("fallback connection", "src", c.Conn.RemoteAddr(), "fallback_addr", c.listener.fallbackAddr, "err", err)
 		de := err.(*decodeError)
 		return &TunnelServerConn{c.Conn, de.scanned}, c.listener.fallbackAddr, nil
 	}

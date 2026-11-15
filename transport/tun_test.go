@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"log/slog"
 	"net"
 	"os/exec"
 	"testing"
 	"time"
 
-	"github.com/golang/glog"
 	"golang.org/x/sync/errgroup"
 
 	wgtun "golang.zx2c4.com/wireguard/tun"
@@ -281,7 +281,7 @@ func enableDefaultRoute(ifname string) error {
 		return fmt.Errorf("could not set route table for tun device: %w", err)
 	}
 
-	glog.Infof("enabled default route to %s", ifname)
+	slog.Info("enabled default route", "ifname", ifname)
 
 	return nil
 }

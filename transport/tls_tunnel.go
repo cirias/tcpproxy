@@ -4,13 +4,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/golang/glog"
 )
 
 const tcpproxyBypassMark int = 0x00100
@@ -99,7 +98,7 @@ func ListenTLSTunnel(secret, laddr, faddr string, config *tls.Config) (*TunnelLi
 		fallbackAddr: fallbackAddr,
 	}
 
-	glog.Infof("created TLS Tunnel listener on %s", listener.Addr())
+	slog.Info("created TLS Tunnel listener", "addr", listener.Addr())
 
 	return tl, nil
 }
@@ -128,7 +127,7 @@ func (l *TLSListener) Accept() (c net.Conn, err error) {
 		return nil, fmt.Errorf("could not set keepalive period: %w", err)
 	}
 
-	glog.V(1).Infof("enabled keekalive on connection from %s", conn.RemoteAddr())
+	slog.Debug("enabled keepalive on connection", "remote_addr", conn.RemoteAddr())
 
 	return tls.Server(conn, l.config), nil
 }
@@ -187,7 +186,7 @@ func NewTLSTunnelDialerWithCert(secret, laddr, raddr, serverName string, caCertB
 		Config:    config,
 	}
 
-	glog.Infof("created Tunnel dialer to %s", raddr)
+	slog.Info("created Tunnel dialer", "raddr", raddr)
 
 	return &TunnelDialer{
 		netDialer:  dialer,

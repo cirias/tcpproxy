@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"strconv"
 )
@@ -63,7 +63,7 @@ func (hs *TLSSNIHandshaker) Handshake() (net.Conn, net.Addr, error) {
 
 	tlsConn := tls.Server(helperConn, tlsConfig)
 	if err := tlsConn.Handshake(); err != nil {
-		log.Println(err)
+		slog.Debug("TLS SNI inspect handshake ended", "err", err)
 	}
 
 	replayConn := &TLSSNIConn{Conn: conn, buffer: buf}
@@ -72,7 +72,7 @@ func (hs *TLSSNIHandshaker) Handshake() (net.Conn, net.Addr, error) {
 		return replayConn, raddr, nil
 	}
 
-	log.Printf("TLS server name: %s", serverName)
+	slog.Debug("TLS server name", "server_name", serverName)
 
 	if !hs.sniHosts.Matches(serverName) {
 		return replayConn, raddr, nil

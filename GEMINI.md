@@ -58,7 +58,7 @@ Key command-line flags (defined in `cmd/tproxyt/main.go`):
 *   `-tun`: TUN device name (optional).
 *   `-tunip`: IP address for the TUN device (CIDR format).
 *   `-foreground`: Run in foreground (default is background/daemonized unless `TP_PROCESS_FOREGROUND` env var is set).
-*   `-logtostderr`: Log to standard error (glog flag).
+*   `-debug`: Enable debug logging (`slog`).
 
 **Client Specific:**
 *   `-raddr`: Remote server address.

@@ -20,8 +20,7 @@ services:
       - TPROXY_SECRET
     command: [
         "tproxyt",
-        "-v", "1",
-        "-logtostderr",
+        "-debug",
         "-cert", "/etc/letsencrypt/live/${TPROXY_DOMAIN}/fullchain.pem",
         "-key", "/etc/letsencrypt/live/${TPROXY_DOMAIN}/privkey.pem",
         "-secret", "$TPROXY_SECRET",
